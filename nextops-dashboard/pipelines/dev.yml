@@ -1,0 +1,64 @@
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+trigger: none
+
+stages:
+- stage: Buildstage
+  jobs:
+  - job:
+    displayName: NPM install
+    steps:
+    - task: Npm@1
+      inputs:
+        command: 'install'
+        workingDir: '$(Build.SourcesDirectory)'
+
+    - task: Npm@1
+      inputs:
+        command: 'custom'
+        workingDir: '$(Build.SourcesDirectory)'
+        customCommand: 'run build'
+
+    - task: PublishBuildArtifacts@1
+      inputs:
+        PathtoPublish: '$(Build.SourcesDirectory)/dist'
+        ArtifactName: 'nextops-frontend'
+        publishLocation: 'Container'
+
+- stage: Deploystage
+  dependsOn: Buildstage
+  jobs:
+  - job: Deployjob
+    displayName: Deploy Frontend
+    steps:
+
+    - task: DownloadBuildArtifacts@1
+      inputs:
+        buildType: 'current'
+        downloadType: 'single'
+        artifactName: 'nextops-frontend'
+        downloadPath: '$(Build.ArtifactStagingDirectory)'
+        cleanDestinationFolder: true
+
+    # Step 1: Change folder ownership
+    - task: SSH@0
+      displayName: 'Fix VM Directory Permissions'
+      inputs:
+        sshEndpoint: 'dev-link'
+        runOptions: 'inline'
+        inline: |
+          sudo -n chown -R azureuser:azureuser /var/www/html
+          sudo -n chmod -R u+rwX,go+rX /var/www/html
+        readyTimeout: '20000'
+
+    # Step 2: Copy files to VM
+    - task: CopyFilesOverSSH@0
+      displayName: 'Copy Frontend Files'
+      inputs:
+        sshEndpoint: 'dev-link'
+        sourceFolder: '$(Build.ArtifactStagingDirectory)/nextops-frontend'
+        contents: '**'
+        targetFolder: '/var/www/html'
+        readyTimeout: '20000'
